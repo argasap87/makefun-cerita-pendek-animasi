@@ -25,12 +25,24 @@ mkdirSync(dirname(out), { recursive: true });
 
 // Guard: never write a BOM; the gate counts raw UTF-8 characters.
 const text = STORY.replace(/^\uFEFF/, "");
-writeFileSync(out, text, "utf8");
+const expectedBytes = Buffer.from(text, "utf8");
+writeFileSync(out, expectedBytes);
 
-// Guards: round-trip + char count (1-1000) + not whitespace-only.
-const back = readFileSync(out, "utf8");
+// Guards: byte-identical round-trip — the bytes on disk must equal the
+// expected story bytes exactly (no BOM, no trailing newline added, no
+// encoding drift). Fails loudly instead of silently shipping a changed story.
+const writtenBytes = readFileSync(out);
+if (!writtenBytes.equals(expectedBytes)) {
+  throw new Error(
+    `byte mismatch: wrote ${writtenBytes.length} bytes, expected ${expectedBytes.length}`,
+  );
+}
+if (writtenBytes.length >= 3 && writtenBytes[0] === 0xef && writtenBytes[1] === 0xbb && writtenBytes[2] === 0xbf) {
+  throw new Error("output starts with a UTF-8 BOM");
+}
+const back = writtenBytes.toString("utf8");
 if (back !== text) throw new Error("round-trip mismatch");
 const chars = [...text].length;
 if (chars < 1 || chars > 1000) throw new Error(`char count ${chars} outside 1-1000`);
 if (text.trim().length === 0) throw new Error("story is whitespace only");
-console.log(`wrote ${out}: ${chars} chars, ${Buffer.byteLength(text, "utf8")} bytes`);
+console.log(`wrote ${out}: ${chars} chars, ${expectedBytes.length} bytes`);
